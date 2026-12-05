@@ -1,0 +1,62 @@
+# AI 作業ログ
+
+設計書の書式（`docs/design/サンプルデータ・結合テスト・提出物の書式.md`）に沿って、AI とのやり取りおよび確認結果を記録します。
+
+---
+
+### A-1 ルール・設計方針の確認（DB アクセス・bcrypt 可否）
+- 渡したコンテキスト：`PROJECT_RULES.md`、`docs/design/基本設計書.md`、`docs/design/詳細設計書.md`、`docs/design/AI利用ガイドライン.md`
+- プロンプト（要約）：「このプロジェクトで DB にアクセスするには？」「パスワードのハッシュ化に bcrypt を使ってもいい？」
+- 自分で確認したこと：
+  - DB アクセスは `node:sqlite` のみを使用し、`server/db.js` からエクスポートされた `db` を使うこと（ORM・外部 SQLite ライブラリ禁止、SQL はプレースホルダ必須） → OK
+  - `bcrypt` は使用不可であり、`node:crypto` の `scrypt` + `timingSafeEqual` を用いること（指定外 npm パッケージ追加禁止） → OK
+- 採用／修正／不採用：そのまま採用（実装前の仕様・制約確認）
+- 学んだこと：開発着手前に `PROJECT_RULES.md` と設計書の禁止事項・標準モジュール指定を確認しておくことで、設計違反の実装を未然に防げる。
+
+---
+
+### A-2 課題の整理（設計書読込チェックシートの起票）
+- 渡したコンテキスト：`docs/A_設計書読込チェックシート.md`、`docs/課題管理表.md`、`docs/design/詳細設計書.md`、`docs/design/サンプルデータ・結合テスト・提出物の書式.md`、`PROJECT_RULES.md`
+- プロンプト（要約）：`docs/A_設計書読込チェックシート.md` の 6 で挙げた不明確点（2件）を `docs/課題管理表.md` に起票し、判断内容を記録する。
+- 自分で確認したこと：
+  - No.1（R-04 延滞の判定基準：翌日 0:00 JST 以降）が詳細設計書 6章および結合テスト IT-06 と整合しているか → OK
+  - No.2（NF-01 パスワード保存方式：`node:crypto` の `scrypt` + `timingSafeEqual`）が詳細設計書 5章および `PROJECT_RULES.md` と整合しているか → OK
+- 採用／修正／不採用：そのまま採用
+- 学んだこと：要件定義書で曖昧な箇所も、詳細設計書や結合テスト項目・プロジェクトルールと照合して課題管理表に根拠付きで残すことで判断が明確になる。
+
+---
+
+### B-0 バックエンド土台作成（server/package.json・db.js・index.js）
+- 渡したコンテキスト：`PROJECT_RULES.md`、`docs/design/基本設計書.md`、`docs/design/詳細設計書.md`、`server/package.json`
+- プロンプト（要約）：`server/package.json` に `"type": "module"` を設定し、`server/db.js`（`node:sqlite` の `DatabaseSync` で接続・テーブル初期化・`db` を export）と `server/index.js`（基本ミドルウェア・`/api/health`・詳細設計書 2章に沿ったエラーハンドリング）の骨組みを作成する。
+- 自分で確認したこと：
+  - `node --check` で `server/db.js`・`server/index.js` の構文エラーがないこと → OK
+  - `server/db.js` 読み込み時に `categories`・`items`・`users`・`loans` テーブルが作成され、`PRAGMA foreign_keys` が `1` であること → OK
+  - `SESSION_SECRET` 未設定時に `node server/index.js` が終了コード `1` で起動停止すること → OK
+  - HTTP 実通信テストはサンドボックス制約により未実施（ローカル起動時に確認予定）
+- 採用／修正／不採用：そのまま採用
+- 学んだこと：SQLite は初期状態で外部キー制約が無効のため、`db.js` で明示的に `PRAGMA foreign_keys = ON;` を設定する必要がある。
+
+---
+
+### B-0 / F-0 開発スクリプト・API クライアント・画面ルーティング土台作成
+- 渡したコンテキスト：`PROJECT_RULES.md`、`docs/design/基本設計書.md`、`docs/design/詳細設計書.md`、`server/`、`client/`
+- プロンプト（要約）：`server/package.json` の `dev` / `test` スクリプト整備、`server/.env.example` の作成、`client/vite.config.js` の `/api` プロキシ設定、`client/src/api/client.js`（エラー時に詳細設計書 2章の `error` を投げる `fetch` ラッパー）および `client/src/App.jsx`・`Layout.jsx`（画面一覧のルーティングと共通ヘッダー）を作成する。
+- 自分で確認したこと：
+  - `client` の `lint`（`oxlint`：0 warnings / 0 errors）および `build`（`vite build` 成功） → OK
+  - `server` の `test`（`node --test`：終了コード 0） → OK
+  - `client/src/api/client.js` についてモック `fetch` で 400 エラー時の `ApiError` スローおよび 204 応答時の `null` 返却を確認 → OK
+- 採用／修正／不採用：そのまま採用
+- 学んだこと：API クライアントで 204 No Content の空レスポンスや通信エラー・JSON エラーを共通処理にまとめておくことで、各画面コンポーネントの実装がシンプルになる。
+
+---
+
+### 起動確認（npm run dev のエラー原因調査と .env 作成）
+- 渡したコンテキスト：`server/package.json`、`server/.env.example`、`server/index.js`、`PROJECT_RULES.md`
+- プロンプト（要約）：`server` で `npm run dev` できない理由を確認し、`server/.env` を作成する。
+- 自分で確認したこと：
+  - `npm run dev`（`node --env-file=.env --watch index.js`）は `server/.env` が未作成だと `node: .env: not found` で失敗することを確認 → OK
+  - `server/.env` を作成してランダム生成した `SESSION_SECRET` を設定し、`.gitignore` 対象であること（`git check-ignore`）および `.env` の中身を出力しないことを確認 → OK
+  - `npm.cmd --prefix server run dev` で `Server listening on http://localhost:3001` まで起動することを確認（PowerShell の実行ポリシーで `npm.ps1` が制限される場合は `npm.cmd` を使用） → OK
+- 採用／修正／不採用：そのまま採用
+- 学んだこと：`--env-file=.env` を利用するスクリプトは `.env` の存在が必須であり、`.env` や `SESSION_SECRET` の値は Git やチャットログに含めず管理する必要がある。
