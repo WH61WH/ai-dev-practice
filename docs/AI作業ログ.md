@@ -60,3 +60,15 @@
   - `npm.cmd --prefix server run dev` で `Server listening on http://localhost:3001` まで起動することを確認（PowerShell の実行ポリシーで `npm.ps1` が制限される場合は `npm.cmd` を使用） → OK
 - 採用／修正／不採用：そのまま採用
 - 学んだこと：`--env-file=.env` を利用するスクリプトは `.env` の存在が必須であり、`.env` や `SESSION_SECRET` の値は Git やチャットログに含めず管理する必要がある。
+
+---
+
+### B-1 テーブル作成（db.js）とサンプルデータ投入（seed.js）
+- 渡したコンテキスト：`PROJECT_RULES.md`、`docs/design/基本設計書.md` 2章、`docs/design/サンプルデータ・結合テスト・提出物の書式.md` 1章、`server/db.js`
+- プロンプト（要約）：先回り実装を整理したうえで、基本設計書 2章をもとに `server/db.js` の `CREATE TABLE IF NOT EXISTS` を作成して生成 DDL と設計書の照合表を作成し、続けて「サンプルデータ・結合テスト・書式」1章に従って `server/seed.js` を作成・実行確認する。
+- 自分で確認したこと：
+  - `server/db.js` により生成された DDL（`sqlite_master`）と基本設計書 2章（4テーブル・20カラム）を照合し、すべて一致（`PRAGMA foreign_keys = 1`） → OK
+  - `server/seed.js` でサンプルデータに記載のない項目を勝手に補完していた点およびハッシュ化の先回り実装を指摘・削除 → 修正を指示して OK
+  - `node seed.js` を2回連続実行し、`categories: 4件`・`items: 12件`・`users: 4件`・`loans: 5件` で毎回同じ件数になることを確認 → OK
+- 採用／修正／不採用：修正して採用
+- 学んだこと：現在の課題段階を超える先回り実装（`db.js` の事前テーブル定義や `seed.js` の創作データ・E-1 のハッシュ化）を含めないよう範囲を限定し、生成された DDL や実行件数を毎回照合して確かめることが重要。

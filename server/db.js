@@ -8,7 +8,7 @@ export const db = new DatabaseSync(dbPath);
 // SQLite ではデフォルトで外部キー制約が無効のため有効化する
 db.exec('PRAGMA foreign_keys = ON;');
 
-// テーブル初期化（基本設計書 2章に準拠）
+// テーブル作成（基本設計書 2章）
 db.exec(`
   CREATE TABLE IF NOT EXISTS categories (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
