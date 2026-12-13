@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import express from 'express';
 import session from 'express-session';
 import { db } from './db.js';
@@ -25,6 +27,12 @@ app.get('/api/health', (req, res) => {
   res.status(200).json({ status: 'ok' });
 });
 
+// カテゴリ一覧
+app.get('/api/categories', (req, res) => {
+  const categories = db.prepare('SELECT id, name FROM categories ORDER BY id ASC').all();
+  res.status(200).json({ categories });
+});
+
 // 共通エラーハンドラ（500 応答）
 app.use((err, req, res, next) => {
   if (res.headersSent) {
@@ -40,6 +48,12 @@ app.use((err, req, res, next) => {
   });
 });
 
-app.listen(PORT, () => {
-  console.log(`Server listening on http://localhost:${PORT}`);
-});
+const isEntryPoint =
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isEntryPoint) {
+  app.listen(PORT, () => {
+    console.log(`Server listening on http://localhost:${PORT}`);
+  });
+}
