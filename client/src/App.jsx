@@ -1,5 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './Layout.jsx';
+import ItemsPage from './pages/ItemsPage.jsx';
+import ItemDetailPage from './pages/ItemDetailPage.jsx';
+import ItemNewPage from './pages/ItemNewPage.jsx';
+import ItemEditPage from './pages/ItemEditPage.jsx';
 import './App.css';
 
 function PlaceholderPage({ title }) {
@@ -19,10 +23,10 @@ export default function App() {
 
         <Route element={<Layout />}>
           <Route path="/" element={<Navigate to="/items" replace />} />
-          <Route path="/items" element={<PlaceholderPage title="備品一覧" />} />
-          <Route path="/items/new" element={<PlaceholderPage title="備品登録" />} />
-          <Route path="/items/:id" element={<PlaceholderPage title="備品詳細" />} />
-          <Route path="/items/:id/edit" element={<PlaceholderPage title="備品編集" />} />
+          <Route path="/items" element={<ItemsPage />} />
+          <Route path="/items/new" element={<ItemNewPage />} />
+          <Route path="/items/:id" element={<ItemDetailPage />} />
+          <Route path="/items/:id/edit" element={<ItemEditPage />} />
           <Route path="/overdue" element={<PlaceholderPage title="延滞一覧" />} />
           <Route path="/mypage" element={<PlaceholderPage title="マイページ" />} />
           <Route path="*" element={<PlaceholderPage title="ページが見つかりません" />} />
