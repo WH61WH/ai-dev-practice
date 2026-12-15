@@ -72,3 +72,15 @@
   - `node seed.js` を2回連続実行し、`categories: 4件`・`items: 12件`・`users: 4件`・`loans: 5件` で毎回同じ件数になることを確認 → OK
 - 採用／修正／不採用：修正して採用
 - 学んだこと：現在の課題段階を超える先回り実装（`db.js` の事前テーブル定義や `seed.js` の創作データ・E-1 のハッシュ化）を含めないよう範囲を限定し、生成された DDL や実行件数を毎回照合して確かめることが重要。
+
+---
+
+### B-2 カテゴリ・備品 CRUD API の実装と単体テスト（server/routes/・server/test/）
+- 渡したコンテキスト：`PROJECT_RULES.md`、`docs/design/基本設計書.md`、`docs/design/詳細設計書.md`、`server/index.js`、`server/db.js`、`server/test/categories.test.js`
+- プロンプト（要約）：`GET /api/categories`、`GET /api/items`（検索なし・`retired` を除く全件）、`GET /api/items/:id`、`POST /api/items`、`PUT /api/items/:id`、`DELETE /api/items/:id` を実装し、環境変数 `DB_PATH=:memory:` でテスト用 DB を分離したうえで `server/test/items.test.js`（7ケース）を作成し、ルートコードを `server/routes/` 配下へ分割する。
+- 自分で確認したこと：
+  - `node --check server/index.js` で構文エラーがないこと → OK
+  - `node --test server/test/items.test.js` で 7/7 件すべてパスすること（正常系・`name` 空文字・50/51文字境界値・`code` 重複 409・貸出中廃棄 409・`retired` 除外・必須項目未指定/存在しない `category_id` 400） → OK
+  - 設計書との照合：主要なステータスコード・エラーコード・エラーメッセージは設計書通りだが、`SESSION_SECRET` 未設定時の起動停止チェック（詳細設計書 5章）が未実装である点を確認 → 確認済み
+- 採用／修正／不採用：修正して採用（ルートを `server/routes/health.js`・`categories.js`・`items.js` に分割し、テストケースを2件追加）
+- 学んだこと：テスト用 DB を `DB_PATH=:memory:` で本番用 DB と分離することで毎回クリーンな状態でテストを実行でき、ルートファイルを `server/routes/` に分割することで見通しが良くなる。

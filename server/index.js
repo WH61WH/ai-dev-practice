@@ -2,7 +2,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import express from 'express';
 import session from 'express-session';
-import { db } from './db.js';
+import healthRouter from './routes/health.js';
+import categoriesRouter from './routes/categories.js';
+import itemsRouter from './routes/items.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 
@@ -21,17 +23,9 @@ app.use(
   })
 );
 
-// 稼働確認
-app.get('/api/health', (req, res) => {
-  db.prepare('SELECT 1').get();
-  res.status(200).json({ status: 'ok' });
-});
-
-// カテゴリ一覧
-app.get('/api/categories', (req, res) => {
-  const categories = db.prepare('SELECT id, name FROM categories ORDER BY id ASC').all();
-  res.status(200).json({ categories });
-});
+app.use('/api/health', healthRouter);
+app.use('/api/categories', categoriesRouter);
+app.use('/api/items', itemsRouter);
 
 // 共通エラーハンドラ（500 応答）
 app.use((err, req, res, next) => {

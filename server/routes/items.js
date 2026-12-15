@@ -1,0 +1,216 @@
+import { Router } from 'express';
+import { db } from '../db.js';
+
+const router = Router();
+
+function parsePositiveInt(value) {
+  const num = Number(value);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+function sendError(res, status, code, message, details) {
+  const error = { code, message };
+  if (details !== undefined) {
+    error.details = details;
+  }
+  return res.status(status).json({ error });
+}
+
+function validateItemInput(body, { requireCode = false } = {}) {
+  const details = [];
+  const data = body && typeof body === 'object' ? body : {};
+
+  let code;
+  if (requireCode) {
+    code = typeof data.code === 'string' ? data.code : '';
+    if (!/^[A-Z]{2,4}-[0-9]{4}$/.test(code)) {
+      details.push({
+        field: 'code',
+        message: '備品コードは「英大文字2〜4文字-数字4桁」で入力してください',
+      });
+    }
+  }
+
+  const trimmedName = typeof data.name === 'string' ? data.name.trim() : '';
+  if (trimmedName.length < 1 || trimmedName.length > 50) {
+    details.push({
+      field: 'name',
+      message: '備品名は1〜50文字で入力してください',
+    });
+  }
+
+  const categoryId = parsePositiveInt(data.category_id);
+  const categoryExists =
+    categoryId !== null &&
+    Boolean(db.prepare('SELECT 1 FROM categories WHERE id = ?').get(categoryId));
+  if (!categoryExists) {
+    details.push({
+      field: 'category_id',
+      message: 'カテゴリを選択してください',
+    });
+  }
+
+  let note = null;
+  if (data.note !== undefined && data.note !== null) {
+    if (typeof data.note !== 'string' || data.note.length > 200) {
+      details.push({
+        field: 'note',
+        message: '備考は200文字以内で入力してください',
+      });
+    } else {
+      note = data.note;
+    }
+  }
+
+  return {
+    details,
+    values: {
+      code,
+      name: trimmedName,
+      category_id: categoryId,
+      note,
+    },
+  };
+}
+
+// 備品一覧（検索なし。retired を除く全件）
+router.get('/', (req, res) => {
+  const items = db
+    .prepare(
+      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.note
+       FROM items i
+       JOIN categories c ON i.category_id = c.id
+       WHERE i.status != 'retired'
+       ORDER BY i.id ASC`
+    )
+    .all();
+  res.status(200).json({ items });
+});
+
+// 備品詳細
+router.get('/:id', (req, res) => {
+  const id = parsePositiveInt(req.params.id);
+  if (id === null) {
+    return sendError(res, 404, 'NOT_FOUND', '指定された備品は存在しません');
+  }
+
+  const item = db
+    .prepare(
+      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.note
+       FROM items i
+       JOIN categories c ON i.category_id = c.id
+       WHERE i.id = ?`
+    )
+    .get(id);
+
+  if (!item) {
+    return sendError(res, 404, 'NOT_FOUND', '指定された備品は存在しません');
+  }
+
+  if (item.status === 'lent') {
+    const loan = db
+      .prepare(
+        `SELECT u.name AS borrower_name, l.due_date
+         FROM loans l
+         JOIN users u ON l.user_id = u.id
+         WHERE l.item_id = ? AND l.returned_at IS NULL
+         ORDER BY l.id DESC
+         LIMIT 1`
+      )
+      .get(id);
+    if (loan) {
+      item.borrower_name = loan.borrower_name;
+      item.due_date = loan.due_date;
+    }
+  }
+
+  return res.status(200).json({ item });
+});
+
+// 備品登録
+router.post('/', (req, res) => {
+  const { details, values } = validateItemInput(req.body, { requireCode: true });
+  if (details.length > 0) {
+    return sendError(res, 400, 'VALIDATION_ERROR', '入力内容に誤りがあります', details);
+  }
+
+  const existing = db.prepare('SELECT 1 FROM items WHERE code = ?').get(values.code);
+  if (existing) {
+    return sendError(res, 409, 'CONFLICT', 'この備品コードはすでに使われています');
+  }
+
+  const result = db
+    .prepare(
+      `INSERT INTO items (code, name, category_id, note)
+       VALUES (?, ?, ?, ?)`
+    )
+    .run(values.code, values.name, values.category_id, values.note);
+
+  const item = db
+    .prepare(
+      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.note
+       FROM items i
+       JOIN categories c ON i.category_id = c.id
+       WHERE i.id = ?`
+    )
+    .get(result.lastInsertRowid);
+
+  return res.status(201).json({ item });
+});
+
+// 備品更新
+router.put('/:id', (req, res) => {
+  const id = parsePositiveInt(req.params.id);
+  if (id === null) {
+    return sendError(res, 404, 'NOT_FOUND', '指定された備品は存在しません');
+  }
+
+  const existing = db.prepare('SELECT id FROM items WHERE id = ?').get(id);
+  if (!existing) {
+    return sendError(res, 404, 'NOT_FOUND', '指定された備品は存在しません');
+  }
+
+  const { details, values } = validateItemInput(req.body, { requireCode: false });
+  if (details.length > 0) {
+    return sendError(res, 400, 'VALIDATION_ERROR', '入力内容に誤りがあります', details);
+  }
+
+  db.prepare(
+    `UPDATE items
+     SET name = ?, category_id = ?, note = ?
+     WHERE id = ?`
+  ).run(values.name, values.category_id, values.note, id);
+
+  const item = db
+    .prepare(
+      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.note
+       FROM items i
+       JOIN categories c ON i.category_id = c.id
+       WHERE i.id = ?`
+    )
+    .get(id);
+
+  return res.status(200).json({ item });
+});
+
+// 備品廃棄
+router.delete('/:id', (req, res) => {
+  const id = parsePositiveInt(req.params.id);
+  if (id === null) {
+    return sendError(res, 404, 'NOT_FOUND', '指定された備品は存在しません');
+  }
+
+  const existing = db.prepare('SELECT id, status FROM items WHERE id = ?').get(id);
+  if (!existing) {
+    return sendError(res, 404, 'NOT_FOUND', '指定された備品は存在しません');
+  }
+
+  if (existing.status === 'lent') {
+    return sendError(res, 409, 'CONFLICT', '貸出中の備品は廃棄できません');
+  }
+
+  db.prepare("UPDATE items SET status = 'retired' WHERE id = ?").run(id);
+  return res.status(204).send();
+});
+
+export default router;
