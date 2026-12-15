@@ -84,3 +84,15 @@
   - 設計書との照合：主要なステータスコード・エラーコード・エラーメッセージは設計書通りだが、`SESSION_SECRET` 未設定時の起動停止チェック（詳細設計書 5章）が未実装である点を確認 → 確認済み
 - 採用／修正／不採用：修正して採用（ルートを `server/routes/health.js`・`categories.js`・`items.js` に分割し、テストケースを2件追加）
 - 学んだこと：テスト用 DB を `DB_PATH=:memory:` で本番用 DB と分離することで毎回クリーンな状態でテストを実行でき、ルートファイルを `server/routes/` に分割することで見通しが良くなる。
+
+---
+
+### B-3 備品管理フロントエンド画面の実装（client/src/pages/・client/src/components/）
+- 渡したコンテキスト：`docs/design/詳細設計書.md`（2章）、`server/routes/items.js`、`server/routes/categories.js`、`client/src/App.jsx`、`client/src/api/client.js`
+- プロンプト（要約）：備品一覧・詳細・登録・編集・廃棄の画面を実装し、詳細設計書 2章のエラー表示仕様（400項目別エラー・入力値保持、404専用表示、401ログイン遷移、403/409/500/通信エラー表示）とローディング表示、廃棄時の確認ダイアログを実装する。
+- 自分で確認したこと：
+  - `client/src/pages/ItemsPage.jsx`（一覧）、`ItemDetailPage.jsx`（詳細・廃棄）、`ItemNewPage.jsx`（登録）、`ItemEditPage.jsx`（編集）、および共通フォーム `client/src/components/ItemForm.jsx` を実装し、`App.jsx` のルーティングに接続 → OK
+  - `cd client; npm.cmd run lint`（`oxlint`）で 0 warnings / 0 errors を確認 → OK
+  - `cd client; npm.cmd run build`（`vite build`）でビルド成功を確認 → OK
+- 採用／修正／不採用：そのまま採用
+- 学んだこと：登録・編集で共通フォーム（`ItemForm.jsx`）を切り出し、`useState` で入力値と項目別エラーを分離して管理することで、400 バリデーションエラー発生時にも入力値を消さずにエラー表示ができる。
