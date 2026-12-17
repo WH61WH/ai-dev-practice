@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it } from 'node:test';
+
+process.env.SESSION_SECRET ??= 'test-only-secret';
+process.env.DB_PATH ??= ':memory:';
+
+const { app } = await import('../index.js');
+const { db } = await import('../db.js');
+
+function getJstTodayYmd() {
+  const now = new Date();
+  const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  return jst.toISOString().slice(0, 10);
+}
+
+function addDaysYmd(ymd, days) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）', () => {
+  let server;
+  let baseUrl;
+  let categoryId;
+  let userId;
+
+  before(async () => {
+    await new Promise((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const { port } = server.address();
+        baseUrl = `http://127.0.0.1:${port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    await new Promise((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  });
+
+  beforeEach(() => {
+    db.exec('DELETE FROM loans; DELETE FROM items; DELETE FROM users; DELETE FROM categories;');
+    const catRes = db.prepare('INSERT INTO categories (name) VALUES (?)').run('PC');
+    categoryId = Number(catRes.lastInsertRowid);
+
+    const userRes = db
+      .prepare(
+        'INSERT INTO users (name, email, department, role, password_hash) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run('山田太郎', 'yamada@example.com', '開発部', 'user', 'scrypt$salt$hash');
+    userId = Number(userRes.lastInsertRowid);
+  });
+
+  function createItem(code, status = 'available') {
+    const res = db
+      .prepare('INSERT INTO items (code, name, category_id, status) VALUES (?, ?, ?, ?)')
+      .run(code, `備品-${code}`, categoryId, status);
+    return Number(res.lastInsertRowid);
+  }
+
+  it('POST /api/loans: 正常系 201 で貸出が登録され、備品ステータスが lent になる', async () => {
+    const itemId = createItem('PC-0001');
+    const dueDate = addDaysYmd(getJstTodayYmd(), 7);
+
+    const res = await fetch(`${baseUrl}/api/loans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: itemId, user_id: userId, due_date: dueDate }),
+    });
+    const body = await res.json();
+
+    assert.equal(res.status, 201);
+    assert.equal(body.loan.item_id, itemId);
+    assert.equal(body.loan.user_id, userId);
+    assert.equal(body.loan.due_date, dueDate);
+    assert.equal(body.loan.returned_at, null);
+
+    const item = db.prepare('SELECT status FROM items WHERE id = ?').get(itemId);
+    assert.equal(item.status, 'lent');
+  });
+
+  it('POST /api/loans: 貸出中の備品への二重貸出は 409 を返す', async () => {
+    const itemId = createItem('PC-0002', 'lent');
+    const dueDate = addDaysYmd(getJstTodayYmd(), 3);
+
+    const res = await fetch(`${baseUrl}/api/loans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: itemId, user_id: userId, due_date: dueDate }),
+    });
+    const body = await res.json();
+
+    assert.equal(res.status, 409);
+    assert.equal(body.error.code, 'CONFLICT');
+    assert.equal(body.error.message, 'この備品は現在貸し出しできません');
+  });
+
+  it('POST /api/loans: 貸出上限 2点なら 201、3点に達していると 409 を返す', async () => {
+    const dueDate = addDaysYmd(getJstTodayYmd(), 5);
+    const item1 = createItem('PC-0011');
+    const item2 = createItem('PC-0012');
+    const item3 = createItem('PC-0013');
+    const item4 = createItem('PC-0014');
+
+    // 1点目・2点目
+    for (const id of [item1, item2]) {
+      const r = await fetch(`${baseUrl}/api/loans`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item_id: id, user_id: userId, due_date: dueDate }),
+      });
+      assert.equal(r.status, 201);
+    }
+
+    // 3点目（貸出中2点 → 201）
+    const res3 = await fetch(`${baseUrl}/api/loans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: item3, user_id: userId, due_date: dueDate }),
+    });
+    assert.equal(res3.status, 201);
+
+    // 4点目（貸出中3点 → 409）
+    const res4 = await fetch(`${baseUrl}/api/loans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: item4, user_id: userId, due_date: dueDate }),
+    });
+    const body4 = await res4.json();
+    assert.equal(res4.status, 409);
+    assert.equal(body4.error.code, 'CONFLICT');
+    assert.equal(body4.error.message, '貸出上限（3点）に達しています');
+  });
+
+  it('POST /api/loans: 返却予定日の境界値（今日・15日後→400、翌日・14日後→201）', async () => {
+    const today = getJstTodayYmd();
+    const tomorrow = addDaysYmd(today, 1);
+    const day14 = addDaysYmd(today, 14);
+    const day15 = addDaysYmd(today, 15);
+
+    const item1 = createItem('PC-0021');
+    const item2 = createItem('PC-0022');
+
+    // 今日 → 400
+    const resToday = await fetch(`${baseUrl}/api/loans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: item1, user_id: userId, due_date: today }),
+    });
+    assert.equal(resToday.status, 400);
+    const bodyToday = await resToday.json();
+    assert.equal(bodyToday.error.code, 'VALIDATION_ERROR');
+    assert.equal(
+      bodyToday.error.details[0].message,
+      '返却予定日は翌日から14日後までの日付を指定してください'
+    );
+
+    // 15日後 → 400
+    const res15 = await fetch(`${baseUrl}/api/loans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: item1, user_id: userId, due_date: day15 }),
+    });
+    assert.equal(res15.status, 400);
+
+    // 翌日 → 201
+    const resTomorrow = await fetch(`${baseUrl}/api/loans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: item1, user_id: userId, due_date: tomorrow }),
+    });
+    assert.equal(resTomorrow.status, 201);
+
+    // 14日後 → 201
+    const res14 = await fetch(`${baseUrl}/api/loans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: item2, user_id: userId, due_date: day14 }),
+    });
+    assert.equal(res14.status, 201);
+  });
+
+  it('POST /api/loans/:id/return: 返却 200 と再返却 409', async () => {
+    const itemId = createItem('PC-0031');
+    const dueDate = addDaysYmd(getJstTodayYmd(), 7);
+
+    const lendRes = await fetch(`${baseUrl}/api/loans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: itemId, user_id: userId, due_date: dueDate }),
+    });
+    const { loan } = await lendRes.json();
+
+    // 返却 200
+    const returnRes = await fetch(`${baseUrl}/api/loans/${loan.id}/return`, {
+      method: 'POST',
+    });
+    const returnBody = await returnRes.json();
+    assert.equal(returnRes.status, 200);
+    assert.notEqual(returnBody.loan.returned_at, null);
+
+    const item = db.prepare('SELECT status FROM items WHERE id = ?').get(itemId);
+    assert.equal(item.status, 'available');
+
+    // 再返却 409
+    const reReturnRes = await fetch(`${baseUrl}/api/loans/${loan.id}/return`, {
+      method: 'POST',
+    });
+    const reReturnBody = await reReturnRes.json();
+    assert.equal(reReturnRes.status, 409);
+    assert.equal(reReturnBody.error.code, 'CONFLICT');
+    assert.equal(reReturnBody.error.message, 'この貸出はすでに返却されています');
+  });
+
+  it('POST /api/loans: トランザクション途中でエラーが発生した場合は ROLLBACK され 500 を返す', async () => {
+    const itemId = createItem('PC-0041');
+    const dueDate = addDaysYmd(getJstTodayYmd(), 7);
+
+    // items の UPDATE 時に意図的にエラーを発生させるトリガーを作成
+    db.exec(`
+      CREATE TRIGGER test_fail_item_update
+      BEFORE UPDATE ON items
+      WHEN NEW.id = ${itemId}
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated failure');
+      END;
+    `);
+
+    try {
+      const res = await fetch(`${baseUrl}/api/loans`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item_id: itemId, user_id: userId, due_date: dueDate }),
+      });
+      const body = await res.json();
+
+      assert.equal(res.status, 500);
+      assert.equal(body.error.code, 'INTERNAL_ERROR');
+      assert.equal(body.error.message, 'サーバーでエラーが発生しました');
+
+      // ROLLBACK されているため loans にレコードが残っていないこと
+      const loanCount = db.prepare('SELECT COUNT(*) AS count FROM loans').get().count;
+      assert.equal(loanCount, 0);
+
+      // items.status も available のままであること
+      const item = db.prepare('SELECT status FROM items WHERE id = ?').get(itemId);
+      assert.equal(item.status, 'available');
+    } finally {
+      db.exec('DROP TRIGGER IF EXISTS test_fail_item_update;');
+    }
+  });
+});
