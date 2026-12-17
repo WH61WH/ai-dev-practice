@@ -96,3 +96,17 @@
   - `cd client; npm.cmd run build`（`vite build`）でビルド成功を確認 → OK
 - 採用／修正／不採用：そのまま採用
 - 学んだこと：登録・編集で共通フォーム（`ItemForm.jsx`）を切り出し、`useState` で入力値と項目別エラーを分離して管理することで、400 バリデーションエラー発生時にも入力値を消さずにエラー表示ができる。
+
+
+---
+
+### C-1 貸出・返却 API と画面の実装（server/routes/loans.js・ItemDetailPage.jsx・MyPage.jsx）
+- 渡したコンテキスト：`docs/design/詳細設計書.md`（1章・2章・3章）、`server/db.js`、`server/index.js`、`server/routes/items.js`、`server/test/items.test.js`、`client/src/pages/ItemDetailPage.jsx`、`client/src/App.jsx`
+- プロンプト（要約）：フェーズを「2. 実装（API とテスト）」と「3. 画面」に分けて、`POST /api/loans` と `POST /api/loans/:id/return`（`node:sqlite` の明示的 `BEGIN` / `COMMIT` / `ROLLBACK`・JST 基準の返却予定日チェック）および単体テストを作成し、続けて備品詳細画面の貸出・返却 UI とマイページ仮実装（`?userId=...`）を追加する。
+- 自分で確認したこと：
+  - `server/routes/loans.js` で `db.exec('BEGIN')` / `COMMIT` / `ROLLBACK` を生 SQL で明示的に実行し、例外時は必ず `ROLLBACK` して 500（`INTERNAL_ERROR`）を返すこと → OK
+  - `getJstTodayYmd()` で UTC に +9時間加算して JST の「今日」を求め、サーバーのタイムゾーンに依存せず翌日（+1日）〜14日後（+14日）を判定できること → OK
+  - `npm.cmd --prefix server test` で全 13 件（既存 7 件 + 貸出・返却 6 件：正常系 201、二重貸出 409、上限 2点→201/3点→409、返却予定日境界値、返却 200/再返却 409、トリガーを用いたロールバック確認）がパスすること → OK
+  - `npm.cmd --prefix client run lint`（0 warnings / 0 errors）および `npm.cmd --prefix client run build`（成功） → OK
+- 採用／修正／不採用：そのまま採用（`GET /api/items/:id` に `loan_id` を追加して返却ボタンと連携）
+- 学んだこと：`toISOString()` は常に UTC で文字列化されるため、+9時間加算してから日付部分を取り出すことでタイムゾーン非依存の JST 判定ができ、また SQLite のトリガーを使えばアプリコードを書き換えずにトランザクションのロールバックを安全に検証できる。

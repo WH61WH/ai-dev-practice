@@ -110,7 +110,7 @@ router.get('/:id', (req, res) => {
   if (item.status === 'lent') {
     const loan = db
       .prepare(
-        `SELECT u.name AS borrower_name, l.due_date
+        `SELECT l.id AS loan_id, u.name AS borrower_name, l.due_date
          FROM loans l
          JOIN users u ON l.user_id = u.id
          WHERE l.item_id = ? AND l.returned_at IS NULL
@@ -119,6 +119,7 @@ router.get('/:id', (req, res) => {
       )
       .get(id);
     if (loan) {
+      item.loan_id = loan.loan_id;
       item.borrower_name = loan.borrower_name;
       item.due_date = loan.due_date;
     }

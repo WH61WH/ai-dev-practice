@@ -5,6 +5,7 @@ import session from 'express-session';
 import healthRouter from './routes/health.js';
 import categoriesRouter from './routes/categories.js';
 import itemsRouter from './routes/items.js';
+import loansRouter from './routes/loans.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 
@@ -26,6 +27,7 @@ app.use(
 app.use('/api/health', healthRouter);
 app.use('/api/categories', categoriesRouter);
 app.use('/api/items', itemsRouter);
+app.use('/api/loans', loansRouter);
 
 // 共通エラーハンドラ（500 応答）
 app.use((err, req, res, next) => {
