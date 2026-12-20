@@ -4,6 +4,8 @@ import ItemsPage from './pages/ItemsPage.jsx';
 import ItemDetailPage from './pages/ItemDetailPage.jsx';
 import ItemNewPage from './pages/ItemNewPage.jsx';
 import ItemEditPage from './pages/ItemEditPage.jsx';
+import OverduePage from './pages/OverduePage.jsx';
+import MyPage from './pages/MyPage.jsx';
 import './App.css';
 
 function PlaceholderPage({ title }) {
@@ -27,8 +29,8 @@ export default function App() {
           <Route path="/items/new" element={<ItemNewPage />} />
           <Route path="/items/:id" element={<ItemDetailPage />} />
           <Route path="/items/:id/edit" element={<ItemEditPage />} />
-          <Route path="/overdue" element={<PlaceholderPage title="延滞一覧" />} />
-          <Route path="/mypage" element={<PlaceholderPage title="マイページ" />} />
+          <Route path="/overdue" element={<OverduePage />} />
+          <Route path="/mypage" element={<MyPage />} />
           <Route path="*" element={<PlaceholderPage title="ページが見つかりません" />} />
         </Route>
       </Routes>

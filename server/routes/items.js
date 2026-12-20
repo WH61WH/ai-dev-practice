@@ -73,18 +73,108 @@ function validateItemInput(body, { requireCode = false } = {}) {
   };
 }
 
-// 備品一覧（検索なし。retired を除く全件）
+function escapeLike(value) {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
+const VALID_STATUSES = new Set(['available', 'lent', 'retired']);
+
+// 備品一覧（検索・ページング対応）
 router.get('/', (req, res) => {
+  const details = [];
+  const conditions = [];
+  const params = [];
+
+  const rawKeyword = typeof req.query.keyword === 'string' ? req.query.keyword.trim() : '';
+  if (rawKeyword.length > 0) {
+    const pattern = `%${escapeLike(rawKeyword)}%`;
+    conditions.push("(i.name LIKE ? ESCAPE '\\' OR i.code LIKE ? ESCAPE '\\')");
+    params.push(pattern, pattern);
+  }
+
+  if (req.query.category_id !== undefined && req.query.category_id !== '') {
+    const categoryId = parsePositiveInt(req.query.category_id);
+    if (categoryId === null) {
+      details.push({
+        field: 'category_id',
+        message: 'カテゴリIDは正の整数で指定してください',
+      });
+    } else {
+      conditions.push('i.category_id = ?');
+      params.push(categoryId);
+    }
+  }
+
+  if (req.query.status !== undefined && req.query.status !== '') {
+    const status = String(req.query.status);
+    if (!VALID_STATUSES.has(status)) {
+      details.push({
+        field: 'status',
+        message: '状態は available, lent, retired のいずれかを指定してください',
+      });
+    } else {
+      conditions.push('i.status = ?');
+      params.push(status);
+    }
+  } else {
+    conditions.push("i.status != 'retired'");
+  }
+
+  let page = 1;
+  if (req.query.page !== undefined && req.query.page !== '') {
+    const parsedPage = parsePositiveInt(req.query.page);
+    if (parsedPage === null) {
+      details.push({
+        field: 'page',
+        message: 'ページ番号は1以上の整数で指定してください',
+      });
+    } else {
+      page = parsedPage;
+    }
+  }
+
+  let perPage = 20;
+  if (req.query.per_page !== undefined && req.query.per_page !== '') {
+    const parsedPerPage = parsePositiveInt(req.query.per_page);
+    if (parsedPerPage === null) {
+      details.push({
+        field: 'per_page',
+        message: '1ページあたりの件数は1以上の整数で指定してください',
+      });
+    } else {
+      perPage = Math.min(parsedPerPage, 50);
+    }
+  }
+
+  if (details.length > 0) {
+    return sendError(res, 400, 'VALIDATION_ERROR', '入力内容に誤りがあります', details);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const countRow = db
+    .prepare(`SELECT COUNT(*) AS total FROM items i ${whereClause}`)
+    .get(...params);
+  const total = countRow ? countRow.total : 0;
+  const totalPages = total === 0 ? 0 : Math.ceil(total / perPage);
+  const offset = (page - 1) * perPage;
+
   const items = db
     .prepare(
       `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.note
        FROM items i
        JOIN categories c ON i.category_id = c.id
-       WHERE i.status != 'retired'
-       ORDER BY i.id ASC`
+       ${whereClause}
+       ORDER BY i.id ASC
+       LIMIT ? OFFSET ?`
     )
-    .all();
-  res.status(200).json({ items });
+    .all(...params, perPage, offset);
+
+  res.status(200).json({
+    items,
+    total,
+    page,
+    total_pages: totalPages,
+  });
 });
 
 // 備品詳細
@@ -110,7 +200,7 @@ router.get('/:id', (req, res) => {
   if (item.status === 'lent') {
     const loan = db
       .prepare(
-        `SELECT u.name AS borrower_name, l.due_date
+        `SELECT l.id AS loan_id, u.name AS borrower_name, l.due_date
          FROM loans l
          JOIN users u ON l.user_id = u.id
          WHERE l.item_id = ? AND l.returned_at IS NULL
@@ -119,6 +209,7 @@ router.get('/:id', (req, res) => {
       )
       .get(id);
     if (loan) {
+      item.loan_id = loan.loan_id;
       item.borrower_name = loan.borrower_name;
       item.due_date = loan.due_date;
     }

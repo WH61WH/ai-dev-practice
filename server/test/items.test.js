@@ -227,4 +227,68 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
       },
     });
   });
+
+  it('No.8 GET /api/items: keyword・category_id・status で検索でき、% と _ も文字として扱われる', async () => {
+    const categoryId2 = Number(
+      db.prepare('INSERT INTO categories (name) VALUES (?)').run('モニター').lastInsertRowid
+    );
+    db.prepare("INSERT INTO items (code, name, category_id, status) VALUES (?, ?, ?, 'available')").run(
+      'PC-0101',
+      '100%テストPC',
+      categoryId
+    );
+    db.prepare("INSERT INTO items (code, name, category_id, status) VALUES (?, ?, ?, 'lent')").run(
+      'PC-0102',
+      '通常_テストPC',
+      categoryId
+    );
+    db.prepare("INSERT INTO items (code, name, category_id, status) VALUES (?, ?, ?, 'retired')").run(
+      'MN-0103',
+      '廃棄モニター',
+      categoryId2
+    );
+
+    const resKeyword = await fetch(`${baseUrl}/api/items?keyword=${encodeURIComponent('  100%  ')}`);
+    const bodyKeyword = await resKeyword.json();
+    assert.equal(resKeyword.status, 200);
+    assert.equal(bodyKeyword.total, 1);
+    assert.deepEqual(bodyKeyword.items.map((i) => i.code), ['PC-0101']);
+
+    const resUnderscore = await fetch(`${baseUrl}/api/items?keyword=${encodeURIComponent('_テスト')}`);
+    const bodyUnderscore = await resUnderscore.json();
+    assert.equal(resUnderscore.status, 200);
+    assert.deepEqual(bodyUnderscore.items.map((i) => i.code), ['PC-0102']);
+
+    const resRetired = await fetch(
+      `${baseUrl}/api/items?category_id=${categoryId2}&status=retired`
+    );
+    const bodyRetired = await resRetired.json();
+    assert.equal(resRetired.status, 200);
+    assert.equal(bodyRetired.total, 1);
+    assert.deepEqual(bodyRetired.items.map((i) => i.code), ['MN-0103']);
+  });
+
+  it('No.9 GET /api/items: page / per_page によるページングと不正パラメータの 400 を返す', async () => {
+    for (let i = 1; i <= 5; i += 1) {
+      db.prepare("INSERT INTO items (code, name, category_id, status) VALUES (?, ?, ?, 'available')").run(
+        `PC-020${i}`,
+        `ページングPC${i}`,
+        categoryId
+      );
+    }
+
+    const resPage2 = await fetch(`${baseUrl}/api/items?page=2&per_page=2`);
+    const bodyPage2 = await resPage2.json();
+    assert.equal(resPage2.status, 200);
+    assert.equal(bodyPage2.total, 5);
+    assert.equal(bodyPage2.page, 2);
+    assert.equal(bodyPage2.total_pages, 3);
+    assert.deepEqual(bodyPage2.items.map((i) => i.code), ['PC-0203', 'PC-0204']);
+
+    const resBad = await fetch(`${baseUrl}/api/items?category_id=abc&status=invalid`);
+    const bodyBad = await resBad.json();
+    assert.equal(resBad.status, 400);
+    assert.equal(bodyBad.error.code, 'VALIDATION_ERROR');
+    assert.equal(bodyBad.error.details.length, 2);
+  });
 });

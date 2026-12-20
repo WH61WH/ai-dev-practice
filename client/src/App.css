@@ -343,3 +343,45 @@
   gap: 0.75rem;
   margin-top: 1.5rem;
 }
+
+.search-form {
+  margin-bottom: 1rem;
+}
+
+.search-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.search-form-row input,
+.search-form-row select {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+
+.search-form-row input {
+  flex: 1 1 200px;
+}
+
+.pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 1rem;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.pagination-info {
+  font-size: 0.9rem;
+  color: #475569;
+}
+
+.pagination-controls {
+  display: flex;
+  gap: 0.5rem;
+}
