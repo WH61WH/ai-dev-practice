@@ -199,4 +199,31 @@ router.post('/:id/return', (req, res) => {
   }
 });
 
+// 延滞一覧
+router.get('/overdue', (_req, res) => {
+  const todayJst = getJstTodayYmd();
+  const loans = db
+    .prepare(
+      `SELECT
+         l.id,
+         l.item_id,
+         i.code AS item_code,
+         i.name AS item_name,
+         l.user_id,
+         u.name AS user_name,
+         u.department,
+         l.due_date,
+         CAST(julianday(?) - julianday(l.due_date) AS INTEGER) AS overdue_days
+       FROM loans l
+       JOIN items i ON l.item_id = i.id
+       JOIN users u ON l.user_id = u.id
+       WHERE l.returned_at IS NULL
+         AND l.due_date < ?
+       ORDER BY overdue_days DESC, l.id ASC`
+    )
+    .all(todayJst, todayJst);
+
+  res.status(200).json({ loans });
+});
+
 export default router;

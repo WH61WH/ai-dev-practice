@@ -252,4 +252,48 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
       db.exec('DROP TRIGGER IF EXISTS test_fail_item_update;');
     }
   });
+
+  it('GET /api/loans/overdue: 未返却かつ返却予定日が今日（JST）より前の貸出を延滞日数の多い順で返す', async () => {
+    const today = getJstTodayYmd();
+    const item1 = createItem('PC-0051');
+    const item2 = createItem('PC-0052');
+    const item3 = createItem('PC-0053');
+    const item4 = createItem('PC-0054');
+
+    // 延滞5日（未返却）
+    db.prepare('INSERT INTO loans (item_id, user_id, due_date) VALUES (?, ?, ?)').run(
+      item1,
+      userId,
+      addDaysYmd(today, -5)
+    );
+    // 延滞2日（未返却）
+    db.prepare('INSERT INTO loans (item_id, user_id, due_date) VALUES (?, ?, ?)').run(
+      item2,
+      userId,
+      addDaysYmd(today, -2)
+    );
+    // 今日が返却予定日（延滞ではない）
+    db.prepare('INSERT INTO loans (item_id, user_id, due_date) VALUES (?, ?, ?)').run(
+      item3,
+      userId,
+      today
+    );
+    // 返却予定日が過去だが返却済み（除外）
+    db.prepare(
+      "INSERT INTO loans (item_id, user_id, due_date, returned_at) VALUES (?, ?, ?, datetime('now'))"
+    ).run(item4, userId, addDaysYmd(today, -10));
+
+    const res = await fetch(`${baseUrl}/api/loans/overdue`);
+    const body = await res.json();
+
+    assert.equal(res.status, 200);
+    assert.equal(body.loans.length, 2);
+    assert.deepEqual(
+      body.loans.map((l) => ({ item_code: l.item_code, overdue_days: l.overdue_days })),
+      [
+        { item_code: 'PC-0051', overdue_days: 5 },
+        { item_code: 'PC-0052', overdue_days: 2 },
+      ]
+    );
+  });
 });
