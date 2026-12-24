@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { db } from '../db.js';
+import { requireLogin, requireAdmin } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -42,7 +43,7 @@ function isValidYmd(value) {
 }
 
 // 貸出登録
-router.post('/', (req, res) => {
+router.post('/', requireLogin, requireAdmin, (req, res) => {
   const data = req.body && typeof req.body === 'object' ? req.body : {};
   const details = [];
 
@@ -144,7 +145,7 @@ router.post('/', (req, res) => {
 });
 
 // 返却登録
-router.post('/:id/return', (req, res) => {
+router.post('/:id/return', requireLogin, requireAdmin, (req, res) => {
   const loanId = parsePositiveInt(req.params.id);
   if (loanId === null) {
     return sendError(res, 404, 'NOT_FOUND', '指定された貸出は存在しません');
@@ -200,7 +201,7 @@ router.post('/:id/return', (req, res) => {
 });
 
 // 延滞一覧
-router.get('/overdue', (_req, res) => {
+router.get('/overdue', requireLogin, requireAdmin, (_req, res) => {
   const todayJst = getJstTodayYmd();
   const loans = db
     .prepare(

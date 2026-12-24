@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { db } from '../db.js';
+import { requireLogin, requireAdmin } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -80,7 +81,7 @@ function escapeLike(value) {
 const VALID_STATUSES = new Set(['available', 'lent', 'retired']);
 
 // 備品一覧（検索・ページング対応）
-router.get('/', (req, res) => {
+router.get('/', requireLogin, (req, res) => {
   const details = [];
   const conditions = [];
   const params = [];
@@ -178,7 +179,7 @@ router.get('/', (req, res) => {
 });
 
 // 備品詳細
-router.get('/:id', (req, res) => {
+router.get('/:id', requireLogin, (req, res) => {
   const id = parsePositiveInt(req.params.id);
   if (id === null) {
     return sendError(res, 404, 'NOT_FOUND', '指定された備品は存在しません');
@@ -219,7 +220,7 @@ router.get('/:id', (req, res) => {
 });
 
 // 備品登録
-router.post('/', (req, res) => {
+router.post('/', requireLogin, requireAdmin, (req, res) => {
   const { details, values } = validateItemInput(req.body, { requireCode: true });
   if (details.length > 0) {
     return sendError(res, 400, 'VALIDATION_ERROR', '入力内容に誤りがあります', details);
@@ -250,7 +251,7 @@ router.post('/', (req, res) => {
 });
 
 // 備品更新
-router.put('/:id', (req, res) => {
+router.put('/:id', requireLogin, requireAdmin, (req, res) => {
   const id = parsePositiveInt(req.params.id);
   if (id === null) {
     return sendError(res, 404, 'NOT_FOUND', '指定された備品は存在しません');
@@ -285,7 +286,7 @@ router.put('/:id', (req, res) => {
 });
 
 // 備品廃棄
-router.delete('/:id', (req, res) => {
+router.delete('/:id', requireLogin, requireAdmin, (req, res) => {
   const id = parsePositiveInt(req.params.id);
   if (id === null) {
     return sendError(res, 404, 'NOT_FOUND', '指定された備品は存在しません');

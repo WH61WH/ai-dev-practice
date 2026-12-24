@@ -108,5 +108,33 @@
   - `getJstTodayYmd()` で UTC に +9時間加算して JST の「今日」を求め、サーバーのタイムゾーンに依存せず翌日（+1日）〜14日後（+14日）を判定できること → OK
   - `npm.cmd --prefix server test` で全 13 件（既存 7 件 + 貸出・返却 6 件：正常系 201、二重貸出 409、上限 2点→201/3点→409、返却予定日境界値、返却 200/再返却 409、トリガーを用いたロールバック確認）がパスすること → OK
   - `npm.cmd --prefix client run lint`（0 warnings / 0 errors）および `npm.cmd --prefix client run build`（成功） → OK
+  - ロジック整理メモとの照合：`POST /api/loans/:id/return` の `id` 不正時はメモ上「400」だが、既存 `items.js`（`GET /api/items/:id`）の規約に合わせて「404」で実装している点を確認 → 確認済み
 - 採用／修正／不採用：そのまま採用（`GET /api/items/:id` に `loan_id` を追加して返却ボタンと連携）
 - 学んだこと：`toISOString()` は常に UTC で文字列化されるため、+9時間加算してから日付部分を取り出すことでタイムゾーン非依存の JST 判定ができ、また SQLite のトリガーを使えばアプリコードを書き換えずにトランザクションのロールバックを安全に検証できる。
+
+---
+
+### D-1 検索・ページングと延滞一覧の実装（server/routes/items.js・loans.js・ItemsPage.jsx・OverduePage.jsx）
+- 渡したコンテキスト：`docs/design/詳細設計書.md`（4章・6章）、`server/routes/items.js`、`server/routes/loans.js`、`server/test/items.test.js`、`server/test/loans.test.js`、`client/src/pages/ItemsPage.jsx`、`client/src/App.jsx`
+- プロンプト（要約）：`GET /api/items` に詳細設計書 4章の検索条件（`keyword`・`category_id`・`status`）とページング（`page`・`per_page`）を追加し、備品一覧画面に検索フォームとページ切り替えを実装する。続けて `GET /api/loans/overdue`（詳細設計書 6章）と延滞一覧画面（`OverduePage.jsx`）を実装する。
+- 自分で確認したこと：
+  - `GET /api/items` で条件に応じた `WHERE` 句の形のみを組み立て、すべての検索値・`LIMIT`・`OFFSET` をプレースホルダ（`?`）で渡していること、`LIKE` 検索で `\`・`%`・`_` を `ESCAPE '\'` でエスケープしていること → OK
+  - `status=unknown` や不正な `category_id` で 400（`VALIDATION_ERROR`）、`per_page=1000` で上限 50件に丸められること → OK
+  - `GET /api/loans/overdue` で `returned_at IS NULL AND due_date < 今日(JST)` を条件にし、期限日当日（今日）や返却済みが除外され、昨日以前の延滞のみが延滞日数の多い順で返ること → OK
+  - `node --test server/test/loans.test.js server/test/items.test.js` で全 16 件がパス、`npm.cmd --prefix client run build` が成功すること → OK
+- 採用／修正／不採用：そのまま採用
+- 学んだこと：`LIKE` 検索では `%` や `_` をエスケープして `ESCAPE '\'` を指定することでワイルドカード解釈を防げ、またプレースホルダを使うことで `' OR '1'='1` のような入力も単なる検索文字列として安全に扱える。
+
+---
+
+### E-1 認証・権限管理とマイページの実装（server/password.js・middleware/auth.js・routes/auth.js・routes/me.js・client/src/pages/LoginPage.jsx・MyPage.jsx）
+- 渡したコンテキスト：`docs/design/詳細設計書.md`（5章）、`docs/design/基本設計書.md`（3章・4章）、`server/seed.js`、`server/index.js`、`server/routes/*.js`、`client/src/App.jsx`、`client/src/Layout.jsx`、`client/src/pages/ItemDetailPage.jsx`、`client/src/pages/MyPage.jsx`
+- プロンプト（要約）：詳細設計書 5章の方式でパスワードのハッシュ化・照合関数と単体テストを作成し、`seed.js` を修正する。続けて `/api/auth/login`・`logout`・`me` と `/api/me/loans`、および `requireLogin`・`requireAdmin` ミドルウェアを実装して全 API に適用し、フロントエンドのログイン画面・未ログイン時リダイレクト・権限制御・マイページを実装する。
+- 自分で確認したこと：
+  - `server/password.js` で `node:crypto` の `scrypt`（ソルト 16 バイト・鍵長 64 バイト、`scrypt$<ソルト16進>$<ハッシュ16進>`）と `crypto.timingSafeEqual` による照合を実装し、`server/test/password.test.js` の 6 件がパスすること → OK
+  - `POST /api/auth/login` でメール未存在・パスワード不一致のいずれも 401「メールアドレスまたはパスワードが正しくありません」を返し、成功時は `req.session.regenerate` でセッション ID を再生成し、`password_hash` をレスポンスに含めないこと → OK
+  - `requireLogin`（401）・`requireAdmin`（403）を基本設計書 3章の権限表どおり全 API に適用し、`node --test` で全 28 件（`auth.test.js` 6件、`password.test.js` 6件、`items.test.js` 9件、`loans.test.js` 7件）がパスすること → OK
+  - `auth.test.js` に `DB_PATH ??= ':memory:'` が抜けていたためテスト実行で `database.db` が上書きされた事象を修正し、`node seed.js` を再実行して復旧したこと → OK
+  - `client` で `vite build` がエラーなく完了すること → OK
+- 採用／修正／不採用：そのまま採用（テスト用 DB 分離のため `auth.test.js` に `DB_PATH ??= ':memory:'` を追記）
+- 学んだこと：テストファイルで `app` や `db` をインポートする前に `process.env.DB_PATH ??= ':memory:'` を設定しておかないと、テスト実行のたびに開発用 `database.db` が上書きされてログインできなくなる。
