@@ -6,11 +6,18 @@ process.env.DB_PATH ??= ':memory:';
 
 const { app } = await import('../index.js');
 const { db } = await import('../db.js');
+const { hashPassword } = await import('../password.js');
 
 describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
   let server;
   let baseUrl;
   let categoryId;
+  let adminCookie;
+
+  function authFetch(url, options = {}) {
+    const headers = { ...options.headers, Cookie: adminCookie };
+    return fetch(url, { ...options, headers });
+  }
 
   before(async () => {
     await new Promise((resolve) => {
@@ -28,14 +35,23 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
     });
   });
 
-  beforeEach(() => {
-    db.exec('DELETE FROM loans; DELETE FROM items; DELETE FROM categories;');
+  beforeEach(async () => {
+    db.exec('DELETE FROM loans; DELETE FROM items; DELETE FROM users; DELETE FROM categories;');
     const result = db.prepare('INSERT INTO categories (name) VALUES (?)').run('PC');
     categoryId = Number(result.lastInsertRowid);
+    const hash = await hashPassword('adminpass');
+    db.prepare('INSERT INTO users (name, email, department, role, password_hash) VALUES (?, ?, ?, ?, ?)')
+      .run('管理者', 'admin@example.com', '総務部', 'admin', hash);
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@example.com', password: 'adminpass' }),
+    });
+    adminCookie = loginRes.headers.get('set-cookie').split(';')[0];
   });
 
   it('No.1 POST /api/items: 必須項目をすべて指定すると 201 を返す（正常系）', async () => {
-    const res = await fetch(`${baseUrl}/api/items`, {
+    const res = await authFetch(`${baseUrl}/api/items`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -54,7 +70,7 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
   });
 
   it('No.2 POST /api/items: name が空の場合は 400 と所定のエラーメッセージを返す（異常系）', async () => {
-    const res = await fetch(`${baseUrl}/api/items`, {
+    const res = await authFetch(`${baseUrl}/api/items`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -82,7 +98,7 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
 
   it('No.3 POST /api/items: name が 50 文字なら 201、51 文字なら 400 を返す（境界値）', async () => {
     const name50 = 'あ'.repeat(50);
-    const res50 = await fetch(`${baseUrl}/api/items`, {
+    const res50 = await authFetch(`${baseUrl}/api/items`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -94,7 +110,7 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
     assert.equal(res50.status, 201);
 
     const name51 = 'あ'.repeat(51);
-    const res51 = await fetch(`${baseUrl}/api/items`, {
+    const res51 = await authFetch(`${baseUrl}/api/items`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -122,7 +138,7 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
       categoryId
     );
 
-    const res = await fetch(`${baseUrl}/api/items`, {
+    const res = await authFetch(`${baseUrl}/api/items`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -148,7 +164,7 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
       .run('PC-0006', '貸出中PC', categoryId);
     const itemId = Number(itemResult.lastInsertRowid);
 
-    const res = await fetch(`${baseUrl}/api/items/${itemId}`, {
+    const res = await authFetch(`${baseUrl}/api/items/${itemId}`, {
       method: 'DELETE',
     });
     const body = await res.json();
@@ -179,7 +195,7 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
       categoryId
     );
 
-    const res = await fetch(`${baseUrl}/api/items`);
+    const res = await authFetch(`${baseUrl}/api/items`);
     const body = await res.json();
 
     assert.equal(res.status, 200);
@@ -191,7 +207,7 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
   });
 
   it('No.7 POST /api/items: 必須項目の未指定・空、または存在しない category_id で 400 を返す（異常系）', async () => {
-    const resMissing = await fetch(`${baseUrl}/api/items`, {
+    const resMissing = await authFetch(`${baseUrl}/api/items`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
@@ -202,7 +218,7 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
     assert.equal(bodyMissing.error.code, 'VALIDATION_ERROR');
     assert.equal(bodyMissing.error.details.length, 3);
 
-    const resInvalidCategory = await fetch(`${baseUrl}/api/items`, {
+    const resInvalidCategory = await authFetch(`${baseUrl}/api/items`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -248,18 +264,18 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
       categoryId2
     );
 
-    const resKeyword = await fetch(`${baseUrl}/api/items?keyword=${encodeURIComponent('  100%  ')}`);
+    const resKeyword = await authFetch(`${baseUrl}/api/items?keyword=${encodeURIComponent('  100%  ')}`);
     const bodyKeyword = await resKeyword.json();
     assert.equal(resKeyword.status, 200);
     assert.equal(bodyKeyword.total, 1);
     assert.deepEqual(bodyKeyword.items.map((i) => i.code), ['PC-0101']);
 
-    const resUnderscore = await fetch(`${baseUrl}/api/items?keyword=${encodeURIComponent('_テスト')}`);
+    const resUnderscore = await authFetch(`${baseUrl}/api/items?keyword=${encodeURIComponent('_テスト')}`);
     const bodyUnderscore = await resUnderscore.json();
     assert.equal(resUnderscore.status, 200);
     assert.deepEqual(bodyUnderscore.items.map((i) => i.code), ['PC-0102']);
 
-    const resRetired = await fetch(
+    const resRetired = await authFetch(
       `${baseUrl}/api/items?category_id=${categoryId2}&status=retired`
     );
     const bodyRetired = await resRetired.json();
@@ -277,7 +293,7 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
       );
     }
 
-    const resPage2 = await fetch(`${baseUrl}/api/items?page=2&per_page=2`);
+    const resPage2 = await authFetch(`${baseUrl}/api/items?page=2&per_page=2`);
     const bodyPage2 = await resPage2.json();
     assert.equal(resPage2.status, 200);
     assert.equal(bodyPage2.total, 5);
@@ -285,7 +301,7 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
     assert.equal(bodyPage2.total_pages, 3);
     assert.deepEqual(bodyPage2.items.map((i) => i.code), ['PC-0203', 'PC-0204']);
 
-    const resBad = await fetch(`${baseUrl}/api/items?category_id=abc&status=invalid`);
+    const resBad = await authFetch(`${baseUrl}/api/items?category_id=abc&status=invalid`);
     const bodyBad = await resBad.json();
     assert.equal(resBad.status, 400);
     assert.equal(bodyBad.error.code, 'VALIDATION_ERROR');

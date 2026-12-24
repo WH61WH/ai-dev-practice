@@ -1,4 +1,5 @@
 import { db } from './db.js';
+import { hashPassword } from './password.js';
 
 /**
  * 日本時間（JST）の日付文字列（YYYY-MM-DD）を返す
@@ -95,8 +96,8 @@ try {
   );
   const userIds = new Map();
   for (const user of users) {
-    // パスワードのハッシュ化は E-1 で実装するため、仮の文字列を設定
-    const res = insertUser.run('', user.email, '', user.role, 'dummy');
+    const passwordHash = await hashPassword('password');
+    const res = insertUser.run('', user.email, '', user.role, passwordHash);
     userIds.set(user.email, Number(res.lastInsertRowid));
   }
 

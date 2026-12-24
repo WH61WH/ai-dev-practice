@@ -20,7 +20,8 @@ function addDaysYmd(ymd, days) {
   return dt.toISOString().slice(0, 10);
 }
 
-export default function ItemDetailPage() {
+export default function ItemDetailPage({ user }) {
+  const isAdmin = user?.role === 'admin';
   const { id } = useParams();
   const navigate = useNavigate();
   const [item, setItem] = useState(null);
@@ -238,7 +239,7 @@ export default function ItemDetailPage() {
           <Link to="/items" className="btn btn-secondary">
             一覧に戻る
           </Link>
-          {item && item.status !== 'retired' && (
+          {isAdmin && item && item.status !== 'retired' && (
             <>
               <Link to={`/items/${item.id}/edit`} className="btn btn-primary">
                 編集
@@ -309,7 +310,7 @@ export default function ItemDetailPage() {
         </dl>
       )}
 
-      {item && item.status === 'available' && (
+      {isAdmin && item && item.status === 'available' && (
         <section className="loan-action-section" aria-label="貸出登録">
           <h2>この備品を貸し出す</h2>
           <form className="item-form" onSubmit={handleLend} noValidate>
@@ -357,7 +358,7 @@ export default function ItemDetailPage() {
         </section>
       )}
 
-      {item && item.status === 'lent' && item.loan_id && (
+      {isAdmin && item && item.status === 'lent' && item.loan_id && (
         <section className="loan-action-section" aria-label="返却操作">
           <h2>返却処理</h2>
           <div className="form-actions">

@@ -6,6 +6,7 @@ process.env.DB_PATH ??= ':memory:';
 
 const { app } = await import('../index.js');
 const { db } = await import('../db.js');
+const { hashPassword } = await import('../password.js');
 
 function getJstTodayYmd() {
   const now = new Date();
@@ -24,6 +25,12 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
   let baseUrl;
   let categoryId;
   let userId;
+  let adminCookie;
+
+  function authFetch(url, options = {}) {
+    const headers = { ...options.headers, Cookie: adminCookie };
+    return fetch(url, { ...options, headers });
+  }
 
   before(async () => {
     await new Promise((resolve) => {
@@ -41,8 +48,17 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     });
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db.exec('DELETE FROM loans; DELETE FROM items; DELETE FROM users; DELETE FROM categories;');
+    const hash = await hashPassword('adminpass');
+    db.prepare('INSERT INTO users (name, email, department, role, password_hash) VALUES (?, ?, ?, ?, ?)')
+      .run('管理者', 'admin@example.com', '総務部', 'admin', hash);
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@example.com', password: 'adminpass' }),
+    });
+    adminCookie = loginRes.headers.get('set-cookie').split(';')[0];
     const catRes = db.prepare('INSERT INTO categories (name) VALUES (?)').run('PC');
     categoryId = Number(catRes.lastInsertRowid);
 
@@ -65,7 +81,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     const itemId = createItem('PC-0001');
     const dueDate = addDaysYmd(getJstTodayYmd(), 7);
 
-    const res = await fetch(`${baseUrl}/api/loans`, {
+    const res = await authFetch(`${baseUrl}/api/loans`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ item_id: itemId, user_id: userId, due_date: dueDate }),
@@ -86,7 +102,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     const itemId = createItem('PC-0002', 'lent');
     const dueDate = addDaysYmd(getJstTodayYmd(), 3);
 
-    const res = await fetch(`${baseUrl}/api/loans`, {
+    const res = await authFetch(`${baseUrl}/api/loans`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ item_id: itemId, user_id: userId, due_date: dueDate }),
@@ -107,7 +123,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
 
     // 1点目・2点目
     for (const id of [item1, item2]) {
-      const r = await fetch(`${baseUrl}/api/loans`, {
+      const r = await authFetch(`${baseUrl}/api/loans`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ item_id: id, user_id: userId, due_date: dueDate }),
@@ -116,7 +132,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     }
 
     // 3点目（貸出中2点 → 201）
-    const res3 = await fetch(`${baseUrl}/api/loans`, {
+    const res3 = await authFetch(`${baseUrl}/api/loans`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ item_id: item3, user_id: userId, due_date: dueDate }),
@@ -124,7 +140,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     assert.equal(res3.status, 201);
 
     // 4点目（貸出中3点 → 409）
-    const res4 = await fetch(`${baseUrl}/api/loans`, {
+    const res4 = await authFetch(`${baseUrl}/api/loans`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ item_id: item4, user_id: userId, due_date: dueDate }),
@@ -145,7 +161,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     const item2 = createItem('PC-0022');
 
     // 今日 → 400
-    const resToday = await fetch(`${baseUrl}/api/loans`, {
+    const resToday = await authFetch(`${baseUrl}/api/loans`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ item_id: item1, user_id: userId, due_date: today }),
@@ -159,7 +175,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     );
 
     // 15日後 → 400
-    const res15 = await fetch(`${baseUrl}/api/loans`, {
+    const res15 = await authFetch(`${baseUrl}/api/loans`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ item_id: item1, user_id: userId, due_date: day15 }),
@@ -167,7 +183,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     assert.equal(res15.status, 400);
 
     // 翌日 → 201
-    const resTomorrow = await fetch(`${baseUrl}/api/loans`, {
+    const resTomorrow = await authFetch(`${baseUrl}/api/loans`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ item_id: item1, user_id: userId, due_date: tomorrow }),
@@ -175,7 +191,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     assert.equal(resTomorrow.status, 201);
 
     // 14日後 → 201
-    const res14 = await fetch(`${baseUrl}/api/loans`, {
+    const res14 = await authFetch(`${baseUrl}/api/loans`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ item_id: item2, user_id: userId, due_date: day14 }),
@@ -187,7 +203,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     const itemId = createItem('PC-0031');
     const dueDate = addDaysYmd(getJstTodayYmd(), 7);
 
-    const lendRes = await fetch(`${baseUrl}/api/loans`, {
+    const lendRes = await authFetch(`${baseUrl}/api/loans`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ item_id: itemId, user_id: userId, due_date: dueDate }),
@@ -195,7 +211,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     const { loan } = await lendRes.json();
 
     // 返却 200
-    const returnRes = await fetch(`${baseUrl}/api/loans/${loan.id}/return`, {
+    const returnRes = await authFetch(`${baseUrl}/api/loans/${loan.id}/return`, {
       method: 'POST',
     });
     const returnBody = await returnRes.json();
@@ -206,7 +222,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     assert.equal(item.status, 'available');
 
     // 再返却 409
-    const reReturnRes = await fetch(`${baseUrl}/api/loans/${loan.id}/return`, {
+    const reReturnRes = await authFetch(`${baseUrl}/api/loans/${loan.id}/return`, {
       method: 'POST',
     });
     const reReturnBody = await reReturnRes.json();
@@ -230,7 +246,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     `);
 
     try {
-      const res = await fetch(`${baseUrl}/api/loans`, {
+      const res = await authFetch(`${baseUrl}/api/loans`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ item_id: itemId, user_id: userId, due_date: dueDate }),
@@ -283,7 +299,7 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
       "INSERT INTO loans (item_id, user_id, due_date, returned_at) VALUES (?, ?, ?, datetime('now'))"
     ).run(item4, userId, addDaysYmd(today, -10));
 
-    const res = await fetch(`${baseUrl}/api/loans/overdue`);
+    const res = await authFetch(`${baseUrl}/api/loans/overdue`);
     const body = await res.json();
 
     assert.equal(res.status, 200);
