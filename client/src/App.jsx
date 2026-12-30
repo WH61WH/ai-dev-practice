@@ -91,19 +91,10 @@ export default function App() {
         >
           <Route path="/" element={<Navigate to="/items" replace />} />
           <Route path="/items" element={<ItemsPage />} />
-          <Route
-            path="/items/new"
-            element={isAdmin ? <ItemNewPage /> : <Navigate to="/items" replace />}
-          />
+          <Route path="/items/new" element={<ItemNewPage />} />
           <Route path="/items/:id" element={<ItemDetailPage user={user} />} />
-          <Route
-            path="/items/:id/edit"
-            element={isAdmin ? <ItemEditPage /> : <Navigate to="/items" replace />}
-          />
-          <Route
-            path="/overdue"
-            element={isAdmin ? <OverduePage /> : <Navigate to="/items" replace />}
-          />
+          <Route path="/items/:id/edit" element={<ItemEditPage />} />
+          <Route path="/overdue" element={<OverduePage />} />
           <Route path="/mypage" element={<MyPage user={user} />} />
           <Route path="*" element={<PlaceholderPage title="ページが見つかりません" />} />
         </Route>

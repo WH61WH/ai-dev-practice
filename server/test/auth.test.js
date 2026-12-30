@@ -251,7 +251,7 @@ describe('認証・マイページ API（/api/auth/*, /api/me/loans）', () => {
       403
     );
 
-    // 管理者 (user2) でログインすると管理者向け API にアクセス可能
+    // 管理者 (user2) でログインすると管理者向け API にアクセス可能（200 / 201）
     const adminLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -263,6 +263,14 @@ describe('認証・マイページ API（/api/auth/*, /api/me/loans）', () => {
         headers: { Cookie: adminCookie },
       })).status,
       200
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/api/items`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ code: 'PC-9999', name: 'Admin Item', category_id: catId }),
+      })).status,
+      201
     );
   });
 });

@@ -20,6 +20,10 @@ function validateForm(values, isCreate) {
     errors.category_id = 'カテゴリを選択してください';
   }
 
+  if (values.location.length > 50) {
+    errors.location = '保管場所は50文字以内で入力してください';
+  }
+
   if (values.note.length > 200) {
     errors.note = '備考は200文字以内で入力してください';
   }
@@ -51,6 +55,7 @@ export default function ItemForm({
     code: initialValues?.code ?? '',
     name: initialValues?.name ?? '',
     category_id: initialValues?.category_id ? String(initialValues.category_id) : '',
+    location: initialValues?.location ?? '',
     note: initialValues?.note ?? '',
   });
   const [categories, setCategories] = useState([]);
@@ -119,6 +124,7 @@ export default function ItemForm({
       const payload = {
         name: values.name.trim(),
         category_id: Number(values.category_id),
+        location: values.location === '' ? null : values.location,
         note: values.note === '' ? null : values.note,
       };
       if (isCreate) {
@@ -218,6 +224,22 @@ export default function ItemForm({
           ))}
         </select>
         {fieldErrors.category_id && <p className="field-error">{fieldErrors.category_id}</p>}
+      </div>
+
+      <div className="form-group">
+        <label htmlFor="item-location" className="form-label">
+          保管場所
+        </label>
+        <input
+          id="item-location"
+          type="text"
+          className={`form-control${fieldErrors.location ? ' is-invalid' : ''}`}
+          value={values.location}
+          onChange={handleChange('location')}
+          placeholder="例: 本社3F キャビネットA（50文字以内）"
+          disabled={submitting}
+        />
+        {fieldErrors.location && <p className="field-error">{fieldErrors.location}</p>}
       </div>
 
       <div className="form-group">

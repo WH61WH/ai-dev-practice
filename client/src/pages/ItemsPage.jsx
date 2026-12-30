@@ -141,7 +141,7 @@ export default function ItemsPage() {
             type="text"
             value={keywordInput}
             onChange={(e) => setKeywordInput(e.target.value)}
-            placeholder="備品名・備品コードで検索"
+            placeholder="備品名・備品コード・保管場所で検索"
             aria-label="キーワード"
           />
           <select
@@ -196,6 +196,7 @@ export default function ItemsPage() {
                   <th>備品コード</th>
                   <th>備品名</th>
                   <th>カテゴリ</th>
+                  <th>保管場所</th>
                   <th>状態</th>
                   <th>操作</th>
                 </tr>
@@ -210,6 +211,7 @@ export default function ItemsPage() {
                       </Link>
                     </td>
                     <td>{item.category_name}</td>
+                    <td>{item.location || '-'}</td>
                     <td>
                       <span className={`status-badge status-${item.status}`}>
                         {STATUS_LABELS[item.status] || item.status}
