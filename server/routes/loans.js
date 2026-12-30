@@ -85,7 +85,7 @@ router.post('/', requireLogin, requireAdmin, (req, res) => {
     return sendError(res, 404, 'NOT_FOUND', '指定された備品は存在しません');
   }
 
-  const user = db.prepare('SELECT id FROM users WHERE id = ?').get(userId);
+  const user = db.prepare('SELECT id, department FROM users WHERE id = ?').get(userId);
   if (!user) {
     return sendError(res, 404, 'NOT_FOUND', '指定された社員は存在しません');
   }
@@ -99,17 +99,22 @@ router.post('/', requireLogin, requireAdmin, (req, res) => {
     );
   }
 
+  const deptRow = user.department
+    ? db.prepare('SELECT max_loans FROM departments WHERE name = ?').get(user.department)
+    : null;
+  const maxLoans = deptRow ? deptRow.max_loans : 3;
+
   const activeLoans = db
     .prepare(
       'SELECT COUNT(*) AS count FROM loans WHERE user_id = ? AND returned_at IS NULL'
     )
     .get(userId);
-  if (activeLoans.count >= 3) {
+  if (activeLoans.count >= maxLoans) {
     return sendError(
       res,
       409,
       'CONFLICT',
-      '貸出上限（3点）に達しています'
+      `貸出上限（${maxLoans}点）に達しています`
     );
   }
 

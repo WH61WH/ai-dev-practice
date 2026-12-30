@@ -151,6 +151,39 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
     assert.equal(body4.error.message, '貸出上限（3点）に達しています');
   });
 
+  it('CR-02 POST /api/loans: 総務部は5点まで貸出可能、6点目で 409 を返す', async () => {
+    db.prepare('INSERT OR REPLACE INTO departments (name, max_loans) VALUES (?, ?)').run('総務部', 5);
+    const somuRes = db
+      .prepare('INSERT INTO users (name, email, department, role, password_hash) VALUES (?, ?, ?, ?, ?)')
+      .run('総務太郎', 'somu@example.com', '総務部', 'user', 'dummy');
+    const somuUserId = Number(somuRes.lastInsertRowid);
+
+    const dueDate = addDaysYmd(getJstTodayYmd(), 5);
+    const itemIds = [];
+    for (let i = 1; i <= 6; i += 1) {
+      itemIds.push(createItem(`PC-090${i}`));
+    }
+
+    for (let i = 0; i < 5; i += 1) {
+      const r = await authFetch(`${baseUrl}/api/loans`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item_id: itemIds[i], user_id: somuUserId, due_date: dueDate }),
+      });
+      assert.equal(r.status, 201);
+    }
+
+    const res6 = await authFetch(`${baseUrl}/api/loans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: itemIds[5], user_id: somuUserId, due_date: dueDate }),
+    });
+    const body6 = await res6.json();
+    assert.equal(res6.status, 409);
+    assert.equal(body6.error.code, 'CONFLICT');
+    assert.equal(body6.error.message, '貸出上限（5点）に達しています');
+  });
+
   it('POST /api/loans: 返却予定日の境界値（今日・15日後→400、翌日・14日後→201）', async () => {
     const today = getJstTodayYmd();
     const tomorrow = addDaysYmd(today, 1);
@@ -310,6 +343,28 @@ describe('貸出・返却 API（POST /api/loans, POST /api/loans/:id/return）',
         { item_code: 'PC-0051', overdue_days: 5 },
         { item_code: 'PC-0052', overdue_days: 2 },
       ]
+    );
+  });
+
+  it('BR-02 GET /api/loans/overdue: JST朝8時（UTC前日23時）でも昨日が期限の延滞が抽出される', async (t) => {
+    // 2026-06-15 08:00:00 JST (= 2026-06-14 23:00:00 UTC)
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-06-14T23:00:00Z') });
+
+    const item1 = createItem('PC-0061');
+    // 昨日（2026-06-14）が返却予定日の未返却貸出
+    db.prepare('INSERT INTO loans (item_id, user_id, due_date) VALUES (?, ?, ?)').run(
+      item1,
+      userId,
+      '2026-06-14'
+    );
+
+    const res = await authFetch(`${baseUrl}/api/loans/overdue`);
+    const body = await res.json();
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(
+      body.loans.map((l) => ({ item_code: l.item_code, overdue_days: l.overdue_days })),
+      [{ item_code: 'PC-0061', overdue_days: 1 }]
     );
   });
 });

@@ -51,6 +51,18 @@ function validateItemInput(body, { requireCode = false } = {}) {
     });
   }
 
+  let location = null;
+  if (data.location !== undefined && data.location !== null) {
+    if (typeof data.location !== 'string' || data.location.length > 50) {
+      details.push({
+        field: 'location',
+        message: '保管場所は50文字以内で入力してください',
+      });
+    } else {
+      location = data.location;
+    }
+  }
+
   let note = null;
   if (data.note !== undefined && data.note !== null) {
     if (typeof data.note !== 'string' || data.note.length > 200) {
@@ -69,6 +81,7 @@ function validateItemInput(body, { requireCode = false } = {}) {
       code,
       name: trimmedName,
       category_id: categoryId,
+      location,
       note,
     },
   };
@@ -89,8 +102,8 @@ router.get('/', requireLogin, (req, res) => {
   const rawKeyword = typeof req.query.keyword === 'string' ? req.query.keyword.trim() : '';
   if (rawKeyword.length > 0) {
     const pattern = `%${escapeLike(rawKeyword)}%`;
-    conditions.push("(i.name LIKE ? ESCAPE '\\' OR i.code LIKE ? ESCAPE '\\')");
-    params.push(pattern, pattern);
+    conditions.push("(i.name LIKE ? ESCAPE '\\' OR i.code LIKE ? ESCAPE '\\' OR COALESCE(i.location, '') LIKE ? ESCAPE '\\')");
+    params.push(pattern, pattern, pattern);
   }
 
   if (req.query.category_id !== undefined && req.query.category_id !== '') {
@@ -161,7 +174,7 @@ router.get('/', requireLogin, (req, res) => {
 
   const items = db
     .prepare(
-      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.note
+      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.location, i.note
        FROM items i
        JOIN categories c ON i.category_id = c.id
        ${whereClause}
@@ -187,7 +200,7 @@ router.get('/:id', requireLogin, (req, res) => {
 
   const item = db
     .prepare(
-      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.note
+      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.location, i.note
        FROM items i
        JOIN categories c ON i.category_id = c.id
        WHERE i.id = ?`
@@ -233,14 +246,14 @@ router.post('/', requireLogin, requireAdmin, (req, res) => {
 
   const result = db
     .prepare(
-      `INSERT INTO items (code, name, category_id, note)
-       VALUES (?, ?, ?, ?)`
+      `INSERT INTO items (code, name, category_id, location, note)
+       VALUES (?, ?, ?, ?, ?)`
     )
-    .run(values.code, values.name, values.category_id, values.note);
+    .run(values.code, values.name, values.category_id, values.location, values.note);
 
   const item = db
     .prepare(
-      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.note
+      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.location, i.note
        FROM items i
        JOIN categories c ON i.category_id = c.id
        WHERE i.id = ?`
@@ -269,13 +282,13 @@ router.put('/:id', requireLogin, requireAdmin, (req, res) => {
 
   db.prepare(
     `UPDATE items
-     SET name = ?, category_id = ?, note = ?
+     SET name = ?, category_id = ?, location = ?, note = ?
      WHERE id = ?`
-  ).run(values.name, values.category_id, values.note, id);
+  ).run(values.name, values.category_id, values.location, values.note, id);
 
   const item = db
     .prepare(
-      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.note
+      `SELECT i.id, i.code, i.name, i.category_id, c.name AS category_name, i.status, i.location, i.note
        FROM items i
        JOIN categories c ON i.category_id = c.id
        WHERE i.id = ?`

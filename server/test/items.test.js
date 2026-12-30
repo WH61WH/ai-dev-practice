@@ -307,4 +307,54 @@ describe('備品 API（POST /api/items, DELETE /api/items/:id）', () => {
     assert.equal(bodyBad.error.code, 'VALIDATION_ERROR');
     assert.equal(bodyBad.error.details.length, 2);
   });
+
+  it('CR-01: location の登録・編集・50文字境界値・キーワード検索ができる', async () => {
+    const loc50 = 'あ'.repeat(50);
+    const resCreate = await authFetch(`${baseUrl}/api/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: 'PC-0301',
+        name: '保管場所テストPC',
+        category_id: categoryId,
+        location: loc50,
+      }),
+    });
+    assert.equal(resCreate.status, 201);
+    const created = await resCreate.json();
+    assert.equal(created.item.location, loc50);
+
+    const resOver = await authFetch(`${baseUrl}/api/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: 'PC-0302',
+        name: '保管場所超過PC',
+        category_id: categoryId,
+        location: 'あ'.repeat(51),
+      }),
+    });
+    assert.equal(resOver.status, 400);
+
+    const resUpdate = await authFetch(`${baseUrl}/api/items/${created.item.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: '保管場所テストPC',
+        category_id: categoryId,
+        location: '本社3F キャビネットA',
+      }),
+    });
+    assert.equal(resUpdate.status, 200);
+    const updated = await resUpdate.json();
+    assert.equal(updated.item.location, '本社3F キャビネットA');
+
+    const resSearch = await authFetch(
+      `${baseUrl}/api/items?keyword=${encodeURIComponent('キャビネットA')}`
+    );
+    const bodySearch = await resSearch.json();
+    assert.equal(resSearch.status, 200);
+    assert.equal(bodySearch.total, 1);
+    assert.equal(bodySearch.items[0].code, 'PC-0301');
+  });
 });

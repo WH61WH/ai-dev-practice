@@ -12,6 +12,10 @@ const LOGIN_FAILED_ERROR = {
   },
 };
 
+// 未登録メール時も scrypt 照合を行い、応答時間差によるアカウント有無の推測を防ぐ
+const DUMMY_HASH =
+  'scrypt$00000000000000000000000000000000$' + '00'.repeat(64);
+
 router.post('/login', async (req, res, next) => {
   try {
     const data = req.body && typeof req.body === 'object' ? req.body : {};
@@ -26,12 +30,9 @@ router.post('/login', async (req, res, next) => {
       .prepare('SELECT id, name, email, department, role, password_hash FROM users WHERE email = ?')
       .get(email);
 
-    if (!user) {
-      return res.status(401).json(LOGIN_FAILED_ERROR);
-    }
-
-    const ok = await verifyPassword(password, user.password_hash);
-    if (!ok) {
+    const targetHash = user ? user.password_hash : DUMMY_HASH;
+    const ok = await verifyPassword(password, targetHash);
+    if (!user || !ok) {
       return res.status(401).json(LOGIN_FAILED_ERROR);
     }
 

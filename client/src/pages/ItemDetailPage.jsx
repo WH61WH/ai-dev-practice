@@ -284,6 +284,10 @@ export default function ItemDetailPage({ user }) {
             <dd>{item.category_name}</dd>
           </div>
           <div className="detail-row">
+            <dt>保管場所</dt>
+            <dd>{item.location || '-'}</dd>
+          </div>
+          <div className="detail-row">
             <dt>状態</dt>
             <dd>
               <span className={`status-badge status-${item.status}`}>

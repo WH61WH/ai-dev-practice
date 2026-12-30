@@ -1,5 +1,11 @@
+import { existsSync } from 'node:fs';
 import { db } from './db.js';
 import { hashPassword } from './password.js';
+
+const envPath = new URL('./.env', import.meta.url);
+if (existsSync(envPath)) {
+  process.loadEnvFile(envPath);
+}
 
 /**
  * 日本時間（JST）の日付文字列（YYYY-MM-DD）を返す
@@ -39,12 +45,12 @@ const items = [
   { code: 'OT-0003', category: 'その他', status: 'retired' },
 ];
 
-// 管理者1名・一般社員3名（email は UNIQUE 制約のため最小限の連番、name・department は空白）
+// 管理者1名・一般社員3名
 const users = [
-  { email: 'admin@example.com', role: 'admin' },
-  { email: 'user1@example.com', role: 'user' },
-  { email: 'user2@example.com', role: 'user' },
-  { email: 'user3@example.com', role: 'user' },
+  { name: '管理者', email: 'admin@example.com', department: '総務部', role: 'admin' },
+  { name: '社員1', email: 'user1@example.com', department: '総務部', role: 'user' },
+  { name: '社員2', email: 'user2@example.com', department: '開発部', role: 'user' },
+  { name: '社員3', email: 'user3@example.com', department: '営業部', role: 'user' },
 ];
 
 // 貸出中3件（昨日=延滞1件、今日1件、未来1件）、返却済み2件
@@ -56,24 +62,34 @@ const loans = [
   { itemCode: 'MN-0002', userEmail: 'user2@example.com', lentAt: jstDateTime(-14), dueDate: jstDate(-7), returnedAt: jstDateTime(-7) },
 ];
 
+const initialPassword = process.env.SEED_INITIAL_PASSWORD;
+if (!initialPassword) {
+  throw new Error('SEED_INITIAL_PASSWORD 環境変数が設定されていません');
+}
+
 db.exec('BEGIN;');
 try {
   db.exec('DELETE FROM loans;');
   db.exec('DELETE FROM items;');
   db.exec('DELETE FROM users;');
   db.exec('DELETE FROM categories;');
+  db.exec('DELETE FROM departments;');
 
   const hasSequence = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'")
     .get();
   if (hasSequence) {
-    db.prepare('DELETE FROM sqlite_sequence WHERE name IN (?, ?, ?, ?)').run(
+    db.prepare('DELETE FROM sqlite_sequence WHERE name IN (?, ?, ?, ?, ?)').run(
       'loans',
       'items',
       'users',
-      'categories'
+      'categories',
+      'departments'
     );
   }
+
+  const insertDepartment = db.prepare('INSERT INTO departments (name, max_loans) VALUES (?, ?)');
+  insertDepartment.run('総務部', 5);
 
   const insertCategory = db.prepare('INSERT INTO categories (name) VALUES (?)');
   const categoryIds = new Map();
@@ -83,11 +99,11 @@ try {
   }
 
   const insertItem = db.prepare(
-    'INSERT INTO items (code, name, category_id, status, note) VALUES (?, ?, ?, ?, ?)'
+    'INSERT INTO items (code, name, category_id, status, location, note) VALUES (?, ?, ?, ?, ?, ?)'
   );
   const itemIds = new Map();
   for (const item of items) {
-    const res = insertItem.run(item.code, '', categoryIds.get(item.category), item.status, null);
+    const res = insertItem.run(item.code, '', categoryIds.get(item.category), item.status, null, null);
     itemIds.set(item.code, Number(res.lastInsertRowid));
   }
 
@@ -96,8 +112,8 @@ try {
   );
   const userIds = new Map();
   for (const user of users) {
-    const passwordHash = await hashPassword('password');
-    const res = insertUser.run('', user.email, '', user.role, passwordHash);
+    const passwordHash = await hashPassword(initialPassword);
+    const res = insertUser.run(user.name, user.email, user.department, user.role, passwordHash);
     userIds.set(user.email, Number(res.lastInsertRowid));
   }
 

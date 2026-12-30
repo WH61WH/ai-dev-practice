@@ -138,3 +138,25 @@
   - `client` で `vite build` がエラーなく完了すること → OK
 - 採用／修正／不採用：そのまま採用（テスト用 DB 分離のため `auth.test.js` に `DB_PATH ??= ':memory:'` を追記）
 - 学んだこと：テストファイルで `app` や `db` をインポートする前に `process.env.DB_PATH ??= ':memory:'` を設定しておかないと、テスト実行のたびに開発用 `database.db` が上書きされてログインできなくなる。
+---
+### F-2 変更依頼（CR-01 / CR-02）の影響調査・設計・実装・テスト
+- 渡したコンテキスト：`docs/変更設計書.md`、`docs/design/詳細設計書.md`、`server/`、`client/src/`
+- プロンプト（要約）：CR-01（備品に「保管場所」0〜50文字・任意を追加し、一覧・詳細・登録・編集・キーワード検索に対応）および CR-02（同時貸出上限を部署ごとに変更：総務部5点、それ以外3点）について、影響範囲調査・設計案の比較検討（`departments` テーブル新設の案Bを採用）を行い、バックエンド・フロントエンド・テストを実装する。
+- 自分で確認したこと：
+  - `server/db.js` に `items.location`（既存DB向け `ALTER TABLE` マイグレーション含む）および `departments` テーブルを追加し、`server/seed.js` に初期部署データ（`総務部: 5`）を投入 → OK
+  - `server/routes/items.js` に `location` のバリデーション（0〜50文字）・CRUD・キーワード検索を追加、`server/routes/loans.js` で `departments` テーブル参照による上限判定（未登録部署はデフォルト3点）を実装 → OK
+  - `client/src/components/ItemForm.jsx`・`ItemsPage.jsx`・`ItemDetailPage.jsx` に「保管場所」の入力・表示・検索プレースホルダーを追加 → OK
+  - `server/test/items.test.js`（CR-01）および `server/test/loans.test.js`（CR-02）にテストを追加し、`node --test test/*.test.js` で全 33件（5スイート）がパスすることを確認 → OK
+- 採用／修正／不採用：そのまま採用（CR-02 は拡張性・管理性を考慮し `departments` テーブル新設の案Bを採用）
+- 学んだこと：新仕様の追加時は、影響範囲調査表（テーブル・API・画面・テスト・設計書）を先に整理し、既存のテスト（例：デフォルト上限3点のテスト）が壊れないことも含めて回帰テストで確認することが重要。
+---
+### F-3 結合テスト・障害検証・修正（server/seed.js・client/src/App.jsx・server/test/loans.test.js・docs/）
+- 渡したコンテキスト：`server/seed.js`、`client/src/App.jsx`、`client/src/pages/OverduePage.jsx`、`client/src/components/ItemForm.jsx`、`server/routes/items.js`、`server/routes/loans.js`、`docs/結合テスト結果.md`、`docs/障害管理表.md`
+- プロンプト（要約）：`node seed.js` 実行時に `.env` から `SEED_INITIAL_PASSWORD` を読み込むように修正。結合テスト IT-07（一般社員が管理者用画面を開いた際のリダイレクト問題）および他の管理者用画面の 403/409 エラー表示を修正。障害管理表（BR-01〜BR-04）の検証とテスト追加を行い、すべて「再現せず」でクローズする。
+- 自分で確認したこと：
+  - `server/seed.js` に `process.loadEnvFile()` を追加し、`.env` から `SEED_INITIAL_PASSWORD` を読み込んでシードできること → OK
+  - `client/src/App.jsx` の `/overdue`・`/items/new`・`/items/:id/edit` から `isAdmin` によるリダイレクトを外し、一般社員が開いた際に各画面で API の 403/409 メッセージが画面上部に表示されること（`npm.cmd run build` 成功） → OK
+  - `server/test/loans.test.js` に BR-02（JST 朝8時＝UTC 前日23時での延滞抽出）のテストを追加し、`node --test` で全 34件がパスすること → OK
+  - `docs/障害管理表.md` に BR-01〜BR-04 の検証結果と根拠を記載し、`docs/結合テスト結果.md` に IT-07 が単体テストで再現しなかった理由を追記 → OK
+- 採用／修正／不採用：そのまま採用
+- 学んだこと：API 単体テストが通っていても、フロントエンドのルーティングガード（リダイレクト）によって API が呼ばれず結合テストで初めて露見する不具合があるため、画面と API を通した結合テストが重要。
