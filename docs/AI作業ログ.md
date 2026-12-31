@@ -139,6 +139,16 @@
 - 採用／修正／不採用：そのまま採用（テスト用 DB 分離のため `auth.test.js` に `DB_PATH ??= ':memory:'` を追記）
 - 学んだこと：テストファイルで `app` や `db` をインポートする前に `process.env.DB_PATH ??= ':memory:'` を設定しておかないと、テスト実行のたびに開発用 `database.db` が上書きされてログインできなくなる。
 ---
+### F-1 セキュリティレビューを行う（docs/コードレビュー記録.md・server/index.js）
+- 渡したコンテキスト：`docs/コードレビュー記録.md`、`server/index.js`、`server/routes/*.js`、`client/src/`
+- プロンプト（要約）：`docs/コードレビュー記録.md` の 8 項目（入力チェック・SQL インジェクション・XSS・認証・認可・情報漏えい・秘密情報・npm audit）について、`Select-String` による全件検索や `npm audit` の結果をもとにレビューを行い、不足しているセキュリティ対策があれば修正して全テストを再実行する。
+- 自分で確認したこと：
+  - 入力チェック・SQL インジェクション（`?` プレースホルダ使用）・XSS（危険な HTML 埋め込みなし）・認証（`scrypt`、`req.session.regenerate`、`httpOnly: true, sameSite: 'lax'`）・認可（`requireLogin` / `requireAdmin`）・情報漏えい（`password_hash` 除外、スタックトレース非返却）・秘密情報（`.env` 管理、`Git` 除外）・`npm audit`（0 vulnerabilities）の 8 項目がすべて OK であること → OK
+  - `server/index.js` に `app.disable('x-powered-by')`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`cookie.secure: process.env.NODE_ENV === 'production'` を追加 → OK
+  - `npm.cmd --prefix server test` で全 31 件（5 スイート）がパスすること（失敗 0 件） → OK
+- 採用／修正／不採用：そのまま採用
+- 学んだこと：機能実装後のセキュリティレビューで `Select-String` 等による網羅的な確認とセキュリティヘッダ・Cookie 属性の補強を行うことで、見落としを防げる。
+---
 ### F-2 変更依頼（CR-01 / CR-02）の影響調査・設計・実装・テスト
 - 渡したコンテキスト：`docs/変更設計書.md`、`docs/design/詳細設計書.md`、`server/`、`client/src/`
 - プロンプト（要約）：CR-01（備品に「保管場所」0〜50文字・任意を追加し、一覧・詳細・登録・編集・キーワード検索に対応）および CR-02（同時貸出上限を部署ごとに変更：総務部5点、それ以外3点）について、影響範囲調査・設計案の比較検討（`departments` テーブル新設の案Bを採用）を行い、バックエンド・フロントエンド・テストを実装する。
